@@ -18,6 +18,8 @@
   "settings": "Settings",
   "done": "Done",
   "applying": "Applying…",
+  "applying_queued": "Applying… (waiting for current task)",
+  "notify_applied": "DNS / DoH applied successfully",
   "err": "Error",
   "language": "Language",
   "theme": "Theme",

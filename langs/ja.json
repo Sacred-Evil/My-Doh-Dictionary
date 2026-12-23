@@ -18,6 +18,8 @@
   "settings": "設定",
   "done": "完了",
   "applying": "適用中…",
+  "applying_queued": "適用中…（前の処理の完了を待機）",
+  "notify_applied": "DNS / DoH を適用しました",
   "err": "エラー",
   "language": "表示言語",
   "theme": "テーマ",

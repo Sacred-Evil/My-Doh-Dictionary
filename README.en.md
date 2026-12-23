@@ -36,7 +36,8 @@ It configures primary and secondary DNS servers along with their DNS-over-HTTPS 
 - **Themes and languages**: Simplified Chinese, Traditional Chinese, English, Japanese and Korean built in, plus custom language-pack JSON import. System UI fonts switch per language (Microsoft YaHei UI / Microsoft JhengHei UI / Yu Gothic UI / Malgun Gothic / Segoe UI).
 - **Anti-aliased edges**: rounded corners are rasterized with the system GDI+ renderer (cached); Win11 uses native DWM rounded window corners; switches are drawn as a single composed bitmap so no corner artifacts appear.
 - **Smooth motion**: switch thumbs glide (~170ms) while track and thumb colors cross-fade, and the thumb grows slightly on hover; pill buttons, "Restore automatic", title-bar icons and settings nav fade on hover, and buttons shrink slightly when pressed; dropdown fields fade on hover/open. All motion uses lightweight `after`-based tweens (~60fps) that stop automatically when idle, with no impact on click latency.
-- **Responsive**: all write operations run on background threads, combining DNS + DoH writes + state read-back into a single PowerShell call. Switch clicks are debounced and coalesced (rapid toggles collapse into the latest intent, and toggles made during an in-flight write are queued instead of being dropped or reverted). Settings pages are built once and cached; long lists fill in batches.
+- **Responsive**: all write operations run on background threads, combining DNS + DoH writes + state read-back into a single PowerShell call. Switch clicks are debounced and coalesced (rapid toggles collapse into the latest intent, and toggles made during an in-flight write are queued instead of being dropped or reverted). Startup always reflects the current system DNS / DoH; afterwards, background state refreshes and switch write-backs never overwrite unsaved DNS / DoH dropdown choices — only a successful Apply or Reset syncs them to the system state. Settings pages are built once and cached; long lists fill in batches.
+- **Clear feedback**: the window opens centered in the screen work area (excluding the taskbar); clicking Apply while another write is in flight queues it and runs it automatically once idle, instead of silently dropping the click. On success the Apply button gives a brief green pulse and a Windows notification appears (WinRT Toast, falling back to a classic balloon if needed).
 - **Single-file release**: packaged with PyInstaller into one ~9.4 MB exe with an embedded `requireAdministrator` manifest, plus a single-instance guard that brings the existing window to front.
 
 ## Screenshots
@@ -101,6 +102,7 @@ my-doh-dictionary/
 ├── theme.py         # Material 3 palettes, GDI+ rounded bitmaps, vector GitHub mark renderer, DWM window corners, set_owner
 ├── fonts.py         # per-language system UI font selection
 ├── core.py          # system layer: PowerShell bridge, DNS/DoH probing, ping pool, registry writes
+├── notify.py        # Windows notifications (WinRT Toast with classic balloon fallback)
 ├── dns_lib.py       # built-in DNS / DoH library
 ├── langs/           # language packs (one JSON per language, _name is the display name)
 │   ├── zh-CN.json

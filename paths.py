@@ -24,7 +24,7 @@ CONFIG = os.path.join(DATA, 'config.json')   # 语言/主题等偏好
 LIBRARY = os.path.join(DATA, 'library.json') # 自定义/隐藏的 DNS、DoH 条目
 
 APP_NAME = 'My Doh Dictionary'
-VERSION = '0.3.2'
+VERSION = '0.4.0'
 CREATED = '2026-12-23'
 GITHUB_URL = 'https://github.com/Sacred-Evil/My-Doh-Dictionary'
 ICON_ICO = 'icon.ico'

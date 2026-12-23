@@ -68,6 +68,10 @@ class RoundedSelect(tk.Canvas):
     def get(self):
         return self._value
 
+    def has_value(self, value):
+        """当前选项列表里是否存在该值（用于主题/语言重建后恢复未落盘的选择）。"""
+        return any(opt.get('value', '') == value for opt in self._items)
+
     def set(self, value, notify=False):
         value = value if value is not None else ''
         if value != self._value:

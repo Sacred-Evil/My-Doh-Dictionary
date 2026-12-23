@@ -216,6 +216,8 @@ class PillButton(tk.Canvas):
         self._motion = Motion(self, self._paint)
         self._motion.set('hover', 0.0)
         self._motion.set('press', 0.0)
+        self._motion.set('pulse', 0.0)
+        self._pulse_color = active_bg
         self.bind('<Configure>', self._paint)
         self.bind('<Enter>', self._on_enter)
         self.bind('<Leave>', self._on_leave)
@@ -257,16 +259,31 @@ class PillButton(tk.Canvas):
             return
         hov = self._motion.get('hover')
         prs = self._motion.get('press')
+        pul = self._motion.get('pulse')
         t = min(1.0, 0.18 * hov + 0.16 * prs)
         fill = mix(self._bg, self._abg, t)
         fg = mix(self._fg, self._afg, t)
         if prs > 0.02:
             fill = mix(fill, fg, 0.10 * prs)   # 按下时再压暗一点，反馈更明确
+        if pul > 0.01:
+            fill = mix(fill, self._pulse_color, 0.62 * pul)  # 成功瞬间的柔和脉冲
         inset = 1 if prs > 0.5 else 0          # 按压时整颗药丸收缩 1px
         self.delete('all')
         draw_round_rect(self, inset, inset, w - 1 - inset, h - 1 - inset,
                         max(1, (h - 2 * inset) // 2), fill)
         self.create_text(w // 2, h // 2, text=self._text, fill=fg, font=self._font)
+
+    def success_pulse(self, color):
+        """操作成功后按钮短暂泛起成功色再柔和回落，给点击一个明确回执。"""
+        try:
+            if not self.winfo_exists():
+                return
+            self._pulse_color = color
+            self._motion.set('pulse', 0.0)
+            self._motion.to('pulse', 1.0, 130)
+            self.after(170, lambda: self._motion.to('pulse', 0.0, 480))
+        except Exception:
+            pass
 
 
 class PillSwitch(tk.Canvas):

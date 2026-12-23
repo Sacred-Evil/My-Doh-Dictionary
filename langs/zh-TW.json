@@ -18,6 +18,8 @@
   "settings": "設定",
   "done": "完成",
   "applying": "正在套用…",
+  "applying_queued": "正在套用…（等待前一項完成）",
+  "notify_applied": "DNS / DoH 已成功套用",
   "err": "錯誤",
   "language": "介面語言",
   "theme": "介面主題",

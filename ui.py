@@ -9,6 +9,7 @@ import tkinter as tk
 from tkinter import messagebox, filedialog
 
 import core
+import notify
 import paths
 import fonts
 from dns_lib import short_url
@@ -27,7 +28,7 @@ class App:
         self.root = tk.Tk()
         self.root.title(paths.APP_NAME)
         self.W, self.H = 780, 522
-        self.root.geometry('%dx%d+140+80' % (self.W, self.H))
+        self.root.geometry(self._normal_geometry())
         self.root.minsize(self.W, self.H)
         self.root.resizable(False, False)
         self.root.overrideredirect(True)
@@ -53,6 +54,8 @@ class App:
         self._switch_after = None
         self._switch_dirty = False
         self._switch_busy = False
+        # 点「应用」时若后台仍在写，登记排队而不是静默丢弃
+        self._pending_apply = False
         self.sw_doh_main, self.sw_doh_back = {}, {}
         self.sw_fb_main, self.sw_fb_back = {}, {}
 
@@ -166,23 +169,52 @@ class App:
             st = {}
         self.ui_queue.put(lambda: self._refresh_done(tok, st))
 
-    def apply_state(self, st):
+    def has_unsaved_selections(self):
+        """界面上是否存在尚未点「应用」落盘的 DNS / DoH 下拉选择。"""
+        for fam in ('v4', 'v6'):
+            cur = self.fam_ips(fam)
+            sys_vals = {
+                'main': cur[0] if len(cur) > 0 else '',
+                'backup': cur[1] if len(cur) > 1 else '',
+                'doh': self.doh_for(fam, cur[0]) if len(cur) > 0 else '',
+                'backupdoh': self.doh_for(fam, cur[1]) if len(cur) > 1 else '',
+            }
+            for key, sys_val in sys_vals.items():
+                sel = getattr(self, fam + '_' + key, None)
+                if sel is not None and sel.winfo_exists() and sel.get() != sys_val:
+                    return True
+        return False
+
+    def apply_state(self, st, force=False):
+        """把系统状态同步到界面。
+
+        force=False（后台探测 / 开关写入回读）：首次加载时对齐系统当前 DNS / DoH；
+          此后只更新状态条与开关，保留用户尚未点「应用」的下拉选择，避免先前设置被回滚。
+        force=True（应用 / 恢复自动成功落盘 / 切换网卡）：下拉框对齐到系统状态。
+        """
         if not self.root.winfo_exists():
             return
+        # 首次拿到系统状态时，下拉框还是空的，必须无条件对齐系统值，
+        # 否则空值会被误判为「用户尚未落盘的选择」而显示不出当前 DNS / DoH
+        first_load = not self.state_loaded
         self.state = st or {'dns4': [], 'dns6': [], 'doh': {}}
         self.state_loaded = True
         self.update_status_text()
         # 有尚未落盘的开关意图时，不让旧状态把开关拨回去
         if not (self._switch_dirty or self._switch_busy):
             self.sync_switches()
+        prefer = True if (force or first_load) else not self.has_unsaved_selections()
         for fam in ('v4', 'v6'):
-            self.rebuild_options(fam, prefer_system=True)
+            self.rebuild_options(fam, prefer_system=prefer)
 
     def _refresh_done(self, tok, st):
         # 若期间已发起更新的探测（或刚完成一次写入），丢弃旧的探测结果，避免状态回跳
         if tok != self._state_token or not self.root.winfo_exists():
             return
-        self.apply_state(st)
+        # 切换网卡后，旧网卡上未落盘的选择不该带到新网卡
+        force = getattr(self, '_adapter_switching', False)
+        self._adapter_switching = False
+        self.apply_state(st, force=force)
 
     # ---------- 语言 ----------
     def _load_langs_from(self, folder):
@@ -229,6 +261,27 @@ class App:
         self.c = DARK if self.dark else LIGHT
 
     # ---------- 窗口按钮 ----------
+    def _work_area(self):
+        """屏幕工作区（排除任务栏），用于真正居中显示。"""
+        class RECT(ctypes.Structure):
+            _fields_ = [('left', ctypes.c_long), ('top', ctypes.c_long),
+                        ('right', ctypes.c_long), ('bottom', ctypes.c_long)]
+        r = RECT()
+        try:
+            if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0):
+                w, h = r.right - r.left, r.bottom - r.top
+                if w > 0 and h > 0:
+                    return r.left, r.top, w, h
+        except Exception:
+            pass
+        return 0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+
+    def _normal_geometry(self):
+        ax, ay, aw, ah = self._work_area()
+        return '%dx%d+%d+%d' % (self.W, self.H,
+                                ax + (aw - self.W) // 2,
+                                ay + (ah - self.H) // 2)
+
     def drag_start(self, e):
         self._drag['x'], self._drag['y'] = e.x, e.y
 
@@ -238,19 +291,23 @@ class App:
         self.root.geometry('+%d+%d' % (e.x_root - self._drag['x'], e.y_root - self._drag['y']))
 
     def win_min(self):
+        # overrideredirect(True) 下 Tk 的 iconify() 无效，直接走 Win32 ShowWindow
         try:
-            self.root.iconify()
+            ctypes.windll.user32.ShowWindowAsync(self._top_hwnd(), 6)  # SW_MINIMIZE
         except Exception:
-            pass
+            try:
+                self.root.iconify()
+            except Exception:
+                pass
 
     def win_max(self):
         if self._max:
             self._max = False
-            self.root.geometry('%dx%d+140+80' % (self.W, self.H))
+            self.root.geometry(self._normal_geometry())
         else:
+            ax, ay, aw, ah = self._work_area()
             self._max = True
-            self.root.geometry('%dx%d+0+0' % (self.root.winfo_screenwidth(),
-                                              self.root.winfo_screenheight() - 48))
+            self.root.geometry('%dx%d+%d+%d' % (aw, ah, ax, ay))
         self.root.after(60, self.apply_round)
         self.root.after(80, self.build)
         self.root.after(120, self.refresh_current)
@@ -516,6 +573,7 @@ class App:
                 # 当前操作占用后台通道时到达的开关点击：等通道空出来后合并写入
                 if self._switch_dirty and self._switch_after is None and not self._busy:
                     self._schedule_switch_flush(40)
+                self._maybe_run_pending_apply()
 
         def runner():
             try:
@@ -528,8 +586,23 @@ class App:
         threading.Thread(target=runner, daemon=True).start()
         return True
 
+    def _write_busy(self):
+        return bool(self._busy or self._switch_busy or self._switch_dirty or
+                    self._switch_after is not None)
+
+    def _maybe_run_pending_apply(self):
+        """后台写操作全部结束后，补跑排队中的「应用」，避免点击被静默吞掉。"""
+        if not self._pending_apply or self._write_busy():
+            return
+        if not self.root.winfo_exists():
+            return
+        self._pending_apply = False
+        self.root.after(30, self.apply)
+
     def apply(self):
-        if self._busy:
+        if self._write_busy():
+            self._pending_apply = True
+            self.set_status(self.c['warning'], self.t('applying_queued'))
             return
         if not self.need_admin():
             return
@@ -595,8 +668,15 @@ class App:
             messagebox.showerror(self.t('err'), str(err), parent=self.root)
             return
         if st is not None:
-            self.apply_state(st)
+            self.apply_state(st, force=True)
         self.set_status(self.c['success'], '✓ ' + self.t('done'))
+        btn = getattr(self, 'apply_btn', None)
+        if btn is not None:
+            try:
+                btn.success_pulse(self.c['success'])
+            except Exception:
+                pass
+        notify.notify(paths.APP_NAME, self.t('notify_applied'), hwnd=self._top_hwnd())
 
     def reset_family(self, fam):
         if self._busy:
@@ -618,7 +698,7 @@ class App:
                 messagebox.showerror(self.t('err'), str(err), parent=self.root)
                 return
             if st is not None:
-                self.apply_state(st)
+                self.apply_state(st, force=True)
             self.set_status(self.c['success'], '✓ ' + self.t('auto_reset_done'))
 
         self._state_token += 1
@@ -692,6 +772,12 @@ class App:
         return actions, None
 
     def _flush_switch(self):
+        try:
+            self._flush_switch_impl()
+        finally:
+            self._maybe_run_pending_apply()
+
+    def _flush_switch_impl(self):
         """把界面上最新的开关意图合并成一次后台写入；写入期间再点只等下一轮。"""
         self._switch_after = None
         if not self.root.winfo_exists() or not self._switch_dirty:
@@ -796,7 +882,24 @@ class App:
                         fg=kw.pop('fg', self.c['on_surface']),
                         font=kw.pop('font', F(9)), **kw)
 
+    def _capture_selections(self):
+        saved = {}
+        for fam in ('v4', 'v6'):
+            for key in ('main', 'backup', 'doh', 'backupdoh'):
+                sel = getattr(self, fam + '_' + key, None)
+                if sel is not None and sel.winfo_exists():
+                    saved[(fam, key)] = sel.get()
+        return saved
+
+    def _restore_selections(self, saved):
+        """主题/语言切换重建界面后，恢复尚未点「应用」的下拉选择。"""
+        for (fam, key), val in saved.items():
+            sel = getattr(self, fam + '_' + key, None)
+            if sel is not None and sel.winfo_exists() and (val == '' or sel.has_value(val)):
+                sel.set(val)
+
     def build(self):
+        saved = self._capture_selections()
         for w in self.root.winfo_children():
             if isinstance(w, tk.Toplevel):
                 continue
@@ -953,7 +1056,8 @@ class App:
         # ---------- 操作行 ----------
         actions = tk.Frame(self.root, bg=c['surface'])
         actions.pack(fill='x', padx=20, pady=(12, 10))
-        self.button(actions, self.t('apply'), self.apply, 'pri').pack(side='left', padx=(0, 8))
+        self.apply_btn = self.button(actions, self.t('apply'), self.apply, 'pri')
+        self.apply_btn.pack(side='left', padx=(0, 8))
         self.button(actions, self.t('speed'), self.start_ping, 'tonal').pack(side='left', padx=6)
         self.button(actions, self.t('flush'), self.flush, 'out').pack(side='left', padx=6)
         gear = self.label(actions, '⚙', fg=c['on_variant'], bg=c['surface'],
@@ -967,9 +1071,13 @@ class App:
         self.sync_switches()
         self.rebuild_options('v4', prefer_system=True)
         self.rebuild_options('v6', prefer_system=True)
+        self._restore_selections(saved)
 
     def _on_adapter_change(self, alias):
+        if alias == self.adapter:
+            return
         self.adapter = alias
+        self._adapter_switching = True
         self.refresh_current()
 
     def button(self, parent, text, fn, kind):

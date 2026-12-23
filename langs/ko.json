@@ -18,6 +18,8 @@
   "settings": "설정",
   "done": "완료",
   "applying": "적용 중…",
+  "applying_queued": "적용 중… (이전 작업 완료 대기)",
+  "notify_applied": "DNS / DoH을 적용했습니다",
   "err": "오류",
   "language": "언어",
   "theme": "테마",

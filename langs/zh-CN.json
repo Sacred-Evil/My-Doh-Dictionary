@@ -18,6 +18,8 @@
   "settings": "设置",
   "done": "完成",
   "applying": "正在应用…",
+  "applying_queued": "正在应用…（等待前一项完成）",
+  "notify_applied": "DNS / DoH 已成功应用",
   "err": "错误",
   "language": "界面语言",
   "theme": "界面主题",
